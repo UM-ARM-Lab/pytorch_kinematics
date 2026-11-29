@@ -174,6 +174,30 @@ def test_sdf_serial_chain():
     assert torch.allclose(pos, torch.tensor([1.05, 0.55, 0.5], dtype=torch.float64))
 
 
+def test_sdf_link_pose_rpy():
+    # SDFormat <pose> is "x y z roll pitch yaw" with R = Rz(yaw) @ Ry(pitch) @ Rx(roll); link poses are
+    # in the model frame, so at q = 0 the forward kinematics of a link equals its own <pose>.
+    roll, pitch, yaw = 0.3, -0.4, 1.2
+    inertial = ("<inertial><mass>1</mass><inertia><ixx>1</ixx><ixy>0</ixy><ixz>0</ixz>"
+                "<iyy>1</iyy><iyz>0</iyz><izz>1</izz></inertia></inertial>")
+    sdf = f"""<?xml version="1.0"?><sdf version="1.6"><model name="m">
+    <link name="base">{inertial}</link>
+    <link name="tool"><pose>0.5 0 0.2 {roll} {pitch} {yaw}</pose>{inertial}</link>
+    <joint name="j" type="revolute"><parent>base</parent><child>tool</child><axis><xyz>0 0 1</xyz></axis></joint>
+    </model></sdf>"""
+    chain = pk.build_chain_from_sdf(sdf).to(dtype=torch.float64)
+    m = chain.forward_kinematics([0.0])["tool"].get_matrix()[0]
+
+    cr, sr = math.cos(roll), math.sin(roll)
+    cp, sp = math.cos(pitch), math.sin(pitch)
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    rx = torch.tensor([[1, 0, 0], [0, cr, -sr], [0, sr, cr]], dtype=torch.float64)
+    ry = torch.tensor([[cp, 0, sp], [0, 1, 0], [-sp, 0, cp]], dtype=torch.float64)
+    rz = torch.tensor([[cy, -sy, 0], [sy, cy, 0], [0, 0, 1]], dtype=torch.float64)
+    assert torch.allclose(m[:3, :3], rz @ ry @ rx, atol=1e-6)
+    assert torch.allclose(m[:3, 3], torch.tensor([0.5, 0.0, 0.2], dtype=torch.float64), atol=1e-6)
+
+
 def test_cuda():
     if torch.cuda.is_available():
         d = "cuda"

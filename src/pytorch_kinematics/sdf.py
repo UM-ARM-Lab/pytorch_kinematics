@@ -14,7 +14,10 @@ def _convert_transform(pose):
     if pose is None:
         return tf.Transform3d()
     else:
-        return tf.Transform3d(rot=tf.euler_angles_to_matrix(torch.tensor(pose[3:]), "ZYX"), pos=pose[:3])
+        # SDFormat pose is "x y z roll pitch yaw" with R = Rz(yaw) @ Ry(pitch) @ Rx(roll);
+        # euler_angles_to_matrix(angles, "ZYX") computes Rz(angles[0]) @ Ry(angles[1]) @ Rx(angles[2])
+        roll, pitch, yaw = pose[3:]
+        return tf.Transform3d(rot=tf.euler_angles_to_matrix(torch.tensor([yaw, pitch, roll]), "ZYX"), pos=pose[:3])
 
 
 def _convert_visuals(visuals):
