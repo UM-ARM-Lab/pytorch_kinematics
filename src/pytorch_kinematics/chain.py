@@ -83,14 +83,14 @@ def _fk_impl(th, static_offsets, joint_indices_clamped, joint_type_indices,
 
     # Step 3: BFS accumulation — T_world_link[f] = T_world_link[parent[f]] @ local_T[f]
     # Frames at the same depth have independent parents, so each level is one batched matmul.
-    T_world_link = torch.empty(num_frames, B, 4, 4, device=th.device, dtype=th.dtype)
+    T_world_link = torch.empty_like(local_transforms)
     T_world_link[bfs_levels[0]] = local_transforms[bfs_levels[0]]
     for d in range(1, len(bfs_levels)):
         level_indices = bfs_levels[d]
         parents = direct_parent_idx[level_indices]
         T_world_link[level_indices] = T_world_link[parents] @ local_transforms[level_indices]
 
-    return T_world_link
+    return T_world_link.to(dtype=th.dtype)
 
 
 class _FKAnalyticalBackward(torch.autograd.Function):
