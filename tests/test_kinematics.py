@@ -343,6 +343,21 @@ def test_compile_jacobian():
     assert torch.allclose(th_grad.grad, th_grad2.grad, atol=1e-10)
 
 
+def test_fk_cpu_autocast():
+    with open(os.path.join(TEST_DIR, "simple_y_arm.urdf")) as robot:
+        chain = pk.build_chain_from_urdf(robot.read())
+    angles = torch.linspace(-0.4, 0.4, 3 * chain.n_joints).reshape(3, -1).requires_grad_()
+    reference = chain.forward_kinematics_tensor(angles, analytical_grad=False)
+    reference_grad, = torch.autograd.grad(reference.sum(), angles)
+
+    for analytical_grad in (True, False):
+        with torch.autocast(device_type="cpu", dtype=torch.bfloat16):
+            transforms = chain.forward_kinematics_tensor(angles, analytical_grad=analytical_grad)
+        gradient, = torch.autograd.grad(transforms.sum(), angles)
+        torch.testing.assert_close(transforms, reference, rtol=2e-2, atol=2e-2)
+        torch.testing.assert_close(gradient, reference_grad, rtol=2e-2, atol=2e-2)
+
+
 def test_compile_fk():
     """Test that forward_kinematics_tensor works with torch.compile(fullgraph=True)"""
     if not hasattr(torch, 'compile'):
