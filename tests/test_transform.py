@@ -175,3 +175,49 @@ if __name__ == "__main__":
     test_euler()
     test_quaternions()
     test_quaternion_slerp()
+
+
+def test_batch_to_batch_transforms():
+    # Non-symmetric rotations distinguish row-vector multiplication from its
+    # transpose. Double transforms and float inputs exercise the same dtype
+    # contract as the existing broadcasting path.
+    matrices = torch.tensor([
+        [[0., -1., 0., 1.], [1., 0., 0., 2.], [0., 0., 1., 3.], [0., 0., 0., 1.]],
+        [[0., 1., 0., 4.], [-1., 0., 0., 5.], [0., 0., 1., 6.], [0., 0., 0., 1.]],
+    ], dtype=torch.float64)
+    transforms = tf.Transform3d(matrix=matrices)
+
+    for dtype in (torch.float32, torch.float64):
+        vectors = torch.tensor([[1., 0., 0.], [0., 1., 0.]], dtype=dtype, requires_grad=True)
+        expected_points = torch.tensor([[1., 3., 3.], [5., 5., 6.]], dtype=dtype)
+        expected_normals = torch.tensor([[0., 1., 0.], [1., 0., 0.]], dtype=dtype)
+        points = transforms.transform_points(vectors, batch_to_batch=True)
+        normals = transforms.transform_normals(vectors, batch_to_batch=True)
+        torch.testing.assert_close(points, expected_points)
+        torch.testing.assert_close(normals, expected_normals)
+
+        # Pair a group of vectors with each transform, without changing the
+        # explicit point-group dimension.
+        groups = torch.stack([vectors, vectors * 2], dim=1)
+        torch.testing.assert_close(
+            transforms.transform_points(groups, batch_to_batch=True),
+            transforms.transform_points(groups),
+        )
+        torch.testing.assert_close(
+            transforms.transform_normals(groups, batch_to_batch=True),
+            transforms.transform_normals(groups),
+        )
+
+        points.sum().backward()
+        torch.testing.assert_close(vectors.grad, torch.tensor([[1., -1., 1.], [-1., 1., 1.]], dtype=dtype))
+
+
+def test_batch_to_batch_rejects_mismatched_counts():
+    import pytest
+
+    transforms = tf.Transform3d(default_batch_size=2)
+    for method in (transforms.transform_points, transforms.transform_normals):
+        with pytest.raises(ValueError, match="one transform per"):
+            method(torch.zeros(3, 3), batch_to_batch=True)
+        with pytest.raises(ValueError, match="one transform per"):
+            method(torch.zeros(1, 3, 3), batch_to_batch=True)

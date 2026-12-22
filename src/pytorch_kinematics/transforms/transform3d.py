@@ -10,7 +10,6 @@ import torch
 from .rotation_conversions import _axis_angle_rotation, matrix_to_quaternion, quaternion_to_matrix, \
     euler_angles_to_matrix
 from pytorch_kinematics.transforms.perturbation import sample_perturbations
-from arm_pytorch_utilities import linalg
 
 DEFAULT_EULER_CONVENTION = "XYZ"
 
@@ -312,8 +311,9 @@ class Transform3d:
                 torch.clamp(last_coord.abs(), eps),
                 i.e. the last coordinates that are exactly 0 will
                 be clamped to +eps.
-            batch_to_batch: If True, then each transform is applied to the corresponding point instead of all points.
-                Note that this only makes sense if the number of transforms matches the number of points.
+            batch_to_batch: If True, pair each transform with one point in a (N, 3)
+                tensor, or with one group of points in a (N, P, 3) tensor.
+                The number of transforms must match N.
 
         Returns:
             points_out: points of shape (N, P, 3) or (P, 3) depending
@@ -321,7 +321,7 @@ class Transform3d:
         """
         points_batch = points
         if points_batch.dim() == 2:
-            points_batch = points_batch[None]  # (P, 3) -> (1, P, 3)
+            points_batch = points_batch[:, None] if batch_to_batch else points_batch[None]
         if points_batch.dim() != 3:
             msg = "Expected points to have dim = 2 or dim = 3: got shape %r"
             raise ValueError(msg % repr(points.shape))
@@ -331,15 +331,17 @@ class Transform3d:
         points_batch = torch.cat([points_batch, ones], dim=2)
 
         composed_matrix = self.get_matrix().transpose(-1, -2)
-        if batch_to_batch:
-            points_out = linalg.batch_batch_product(points_batch, composed_matrix)
-        else:
-            points_out = _broadcast_bmm(points_batch, composed_matrix)
+        if batch_to_batch and N != len(composed_matrix):
+            raise ValueError("Expected one transform per point batch in batch_to_batch mode")
+        points_out = _broadcast_bmm(points_batch, composed_matrix)
         denom = points_out[..., 3:]  # denominator
         if eps is not None:
             denom_sign = denom.sign() + (denom == 0.0).type_as(denom)
             denom = denom_sign * torch.clamp(denom.abs(), eps)
         points_out = points_out[..., :3] / denom
+
+        if batch_to_batch and points.dim() == 2:
+            return points_out.squeeze(1)
 
         # When transform is (1, 4, 4) and points is (P, 3) return
         # points_out of shape (P, 3)
@@ -354,8 +356,9 @@ class Transform3d:
 
         Args:
             normals: Tensor of shape (P, 3) or (N, P, 3)
-            batch_to_batch: If True, then each transform is applied to the corresponding normal instead of all normals.
-                Note that this only makes sense if the number of transforms matches the number of normals.
+            batch_to_batch: If True, pair each transform with one normal in a (N, 3)
+                tensor, or with one group of normals in a (N, P, 3) tensor.
+                The number of transforms must match N.
 
         Returns:
             normals_out: Tensor of shape (P, 3) or (N, P, 3) depending
@@ -366,10 +369,12 @@ class Transform3d:
             raise ValueError(msg % (normals.shape,))
         mat = self.inverse().get_matrix()[:, :3, :3]
 
-        if batch_to_batch:
-            normals_out = linalg.batch_batch_product(normals, mat)
-        else:
-            normals_out = _broadcast_bmm(normals, mat)
+        normals_batch = normals[:, None] if batch_to_batch and normals.dim() == 2 else normals
+        if batch_to_batch and len(normals_batch) != len(mat):
+            raise ValueError("Expected one transform per normal batch in batch_to_batch mode")
+        normals_out = _broadcast_bmm(normals_batch, mat)
+        if batch_to_batch and normals.dim() == 2:
+            return normals_out.squeeze(1)
 
         # This doesn't pass unit tests. TODO investigate further
         # if self._lu is None:
