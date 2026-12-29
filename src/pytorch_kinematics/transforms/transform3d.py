@@ -217,11 +217,16 @@ class Transform3d:
         self.device = device
         self.dtype = self._matrix.dtype
 
+    # Rigid transforms can use the transpose for their inverse.
+    _has_scale = False
+
     def __len__(self):
         return self.get_matrix().shape[0]
 
     def __getitem__(self, item):
-        return Transform3d(matrix=self.get_matrix()[item])
+        out = Transform3d(matrix=self.get_matrix()[item])
+        out._has_scale = self._has_scale
+        return out
 
     def __repr__(self):
         m = self.get_matrix()
@@ -246,6 +251,7 @@ class Transform3d:
             mat = _broadcast_bmm(mat, other.get_matrix())
 
         out = Transform3d(device=self.device, dtype=self.dtype, matrix=mat)
+        out._has_scale = self._has_scale or any(t._has_scale for t in others)
         return out
 
     def get_matrix(self):
@@ -259,6 +265,11 @@ class Transform3d:
         Return the inverse of self._matrix.
         """
 
+        if self._has_scale:
+            matrix = self._matrix
+            if matrix.dtype in (torch.float16, torch.bfloat16):
+                matrix = matrix.float()
+            return torch.linalg.inv(matrix).to(self._matrix.dtype)
         return self._invert_transformation_matrix(self._matrix)
 
     @staticmethod
@@ -290,12 +301,14 @@ class Transform3d:
 
         tinv = Transform3d(matrix=i_matrix, device=self.device)
 
+        tinv._has_scale = self._has_scale
         return tinv
 
     def stack(self, *others):
         transforms = [self] + list(others)
         matrix = torch.cat([t._matrix for t in transforms], dim=0)
         out = Transform3d(matrix=matrix, device=self.device, dtype=self.dtype)
+        out._has_scale = any(t._has_scale for t in transforms)
         return out
 
     def transform_points(self, points, eps: Optional[float] = None, batch_to_batch=False):
@@ -440,6 +453,7 @@ class Transform3d:
         if self._lu is not None:
             other._lu = [elem.clone() for elem in self._lu]
         other._matrix = self._matrix.clone()
+        other._has_scale = self._has_scale
         return other
 
     def to(self, device, copy: bool = False, dtype=None):
@@ -509,6 +523,8 @@ class Translate(Transform3d):
 
 
 class Scale(Transform3d):
+    _has_scale = True
+
     def __init__(self, x, y=None, z=None, dtype=torch.float32, device: str = "cpu"):
         """
         A Transform3d representing a scaling operation, with different scale
