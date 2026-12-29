@@ -224,6 +224,12 @@ class Joint(xmlr.Object):
         self.axis = axis
         self.pose = pose
 
+    def check_valid(self):
+        # A fixed joint has no motion axis. Keep requiring an explicit axis
+        # for other joint types, as before.
+        if self.type != 'fixed' and self.axis is None:
+            raise ValueError("Required element not set in XML: axis")
+
     # Aliases
     @property
     def joint_type(self): return self.type
@@ -235,7 +241,7 @@ class Joint(xmlr.Object):
 xmlr.reflect(Joint, tag='joint', params=[
     name_attribute,
     xmlr.Attribute('type', str, False),
-    xmlr.Element('axis', Axis),
+    xmlr.Element('axis', Axis, False),
     xmlr.Element('parent', str),
     xmlr.Element('child', str),
     pose_element
