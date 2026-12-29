@@ -55,8 +55,9 @@ def _build_chain_recurse(root_frame, lmap, joints):
                 limits = (j.axis.limit.lower, j.axis.limit.upper)
             except AttributeError:
                 limits = None
+            axis = j.axis.xyz if j.axis is not None else None
             child_frame.joint = frame.Joint(j.name, offset=t_p.inverse().compose(t_c),
-                                            joint_type=JOINT_TYPE_MAP[j.type], axis=j.axis.xyz, limits=limits)
+                                            joint_type=JOINT_TYPE_MAP[j.type], axis=axis, limits=limits)
             child_frame.link = frame.Link(link_c.name, offset=tf.Transform3d(),
                                           visuals=_convert_visuals(link_c.visuals))
             child_frame.children = _build_chain_recurse(child_frame, lmap, joints)
