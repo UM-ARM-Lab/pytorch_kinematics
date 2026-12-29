@@ -166,6 +166,14 @@ def test_quaternion_slerp():
     assert torch.allclose(full_dist * t, interp_dist, atol=1e-5)
 
 
+def test_inverse_with_scale():
+    transform = tf.Transform3d().translate(1, 2, 3).scale(2, 3, 4)
+    # Subtract the translation, then divide by the per-axis scale.
+    world = torch.tensor([[5., 11., 19.]])
+    local = transform.inverse().transform_points(world)
+    torch.testing.assert_close(local, torch.tensor([[2., 3., 4.]]))
+
+
 if __name__ == "__main__":
     test_compose()
     test_transform()
